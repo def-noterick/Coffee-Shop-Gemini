@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Specialty Coffee Shop — Discrete-Event Queuing Simulator</title>
+  <link rel="stylesheet" href="style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+</head>
+<body>
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand">
+        <span class="brand-icon" aria-hidden="true">☕</span>
+        <div>
+          <h1>Specialty Coffee Shop DES</h1>
+          <p class="subtitle">Discrete-Event Queuing Simulation &amp; Future Event List Explorer</p>
+        </div>
+      </div>
+      <div class="mode-tabs" role="tablist" aria-label="Execution Mode">
+        <button id="tab-step" class="tab-btn active" role="tab" aria-selected="true" data-mode="step">
+          Step-by-Step Mode
+        </button>
+        <button id="tab-full" class="tab-btn" role="tab" aria-selected="false" data-mode="full">
+          Full Simulation Mode
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Controls & Model Rules Row -->
+    <section class="top-grid">
+      <!-- Parameters Panel -->
+      <div class="card controls-card">
+        <div class="card-header">
+          <h2>Simulation Parameters</h2>
+          <span id="sim-status-badge" class="badge badge-idle">Ready</span>
+        </div>
+
+        <form id="sim-form" novalidate>
+          <div class="form-grid">
+            <div class="form-group">
+              <label for="input-lambda">Arrival Rate &lambda; <span class="unit">(cust/min)</span></label>
+              <input type="number" id="input-lambda" step="0.05" min="0.001" value="0.8" required />
+              <span class="error-msg" id="err-lambda"></span>
+            </div>
+
+            <div class="form-group">
+              <label for="input-mu">Service Rate &mu; <span class="unit">(cust/min/barista)</span></label>
+              <input type="number" id="input-mu" step="0.05" min="0.001" value="0.5" required />
+              <span class="error-msg" id="err-mu"></span>
+            </div>
+
+            <div class="form-group">
+              <label for="input-servers">Baristas c <span class="unit">(1–10)</span></label>
+              <input type="number" id="input-servers" step="1" min="1" max="10" value="2" required />
+              <span class="error-msg" id="err-servers"></span>
+            </div>
+
+            <div class="form-group">
+              <label for="input-dist">Distribution</label>
+              <select id="input-dist">
+                <option value="exponential" selected>Exponential (M/M/c)</option>
+                <option value="uniform">Uniform U(0.5m, 1.5m)</option>
+                <option value="normal">Normal (&sigma; = 0.25m, truncated &gt; 0)</option>
+              </select>
+              <span class="error-msg" id="err-dist"></span>
+            </div>
+
+            <div class="form-group">
+              <label for="input-limit-type">Simulation Limit Type</label>
+              <select id="input-limit-type">
+                <option value="time" selected>End Time (minutes)</option>
+                <option value="arrivals">Max Arrivals (customers)</option>
+              </select>
+              <span class="error-msg"></span>
+            </div>
+
+            <div class="form-group">
+              <label for="input-limit-value" id="label-limit-value">Limit Value <span class="unit">(min)</span></label>
+              <input type="number" id="input-limit-value" step="1" min="0" value="60" required />
+              <span class="error-msg" id="err-limit-value"></span>
+            </div>
+
+            <div class="form-group">
+              <label for="input-seed">Random Seed <span class="unit">(integer)</span></label>
+              <input type="number" id="input-seed" step="1" value="42" required />
+              <span class="error-msg" id="err-seed"></span>
+            </div>
+
+            <div class="form-group">
+              <label for="input-speed">Animation Speed: <strong id="speed-label">5x</strong></label>
+              <input type="range" id="input-speed" min="1" max="20" step="1" value="5" />
+              <span class="hint-text">Controls Run playback speed</span>
+            </div>
+          </div>
+
+          <div class="action-bar">
+            <button type="button" id="btn-run" class="btn btn-primary">▶ Run</button>
+            <button type="button" id="btn-step" class="btn btn-secondary">⏭ Step / Next Event</button>
+            <button type="button" id="btn-reset" class="btn btn-outline">↺ Reset</button>
+          </div>
+          <p id="status-message" class="status-message" aria-live="polite"></p>
+        </form>
+      </div>
+
+      <!-- Model Rules Box -->
+      <aside class="card rules-card">
+        <div class="card-header">
+          <h2>Model Rules</h2>
+        </div>
+        <ul class="rules-list">
+          <li><strong>Queue Discipline:</strong> Single shared FIFO waiting line feeding <em>c</em> identical baristas.</li>
+          <li><strong>Service Policy:</strong> Arriving customers enter service immediately if any barista is free; otherwise they join the line. No balking, reneging, or priority classes.</li>
+          <li><strong>Time Unit:</strong> Minutes (<strong>&lambda;</strong> and <strong>&mu;</strong> in customers/minute).</li>
+          <li><strong>Termination:</strong> Stops at <code>END_SIMULATION</code>. Customers still waiting or in service at termination are not counted as served.</li>
+        </ul>
+
+        <div class="rho-box" id="rho-box">
+          <div class="rho-row">
+            <span>Traffic Intensity &rho; = &lambda; / (c&middot;&mu;)</span>
+            <strong id="rho-value">0.800</strong>
+          </div>
+          <div id="rho-warning" class="rho-warning hidden">
+            ⚠ Unstable system (&rho; &ge; 1): Arrival rate meets or exceeds total service capacity; the queue is expected to grow without bound.
+          </div>
+        </div>
+      </aside>
+    </section>
+
+    <!-- Visualization: Coffee Shop Floor Canvas -->
+    <section class="card canvas-card">
+      <div class="card-header">
+        <h2>Coffee Shop Floor</h2>
+        <div class="canvas-legend">
+          <span class="legend-item"><span class="dot dot-idle"></span> Idle Barista</span>
+          <span class="legend-item"><span class="dot dot-busy"></span> Busy Barista</span>
+          <span class="legend-item"><span class="dot dot-cust"></span> Customer</span>
+        </div>
+      </div>
+      <div class="canvas-wrapper">
+        <canvas id="shop-canvas" width="960" height="320" aria-label="Specialty Coffee Shop queuing animation"></canvas>
+      </div>
+    </section>
+
+    <!-- Summary Statistics Panel -->
+    <section class="card stats-card">
+      <div class="card-header">
+        <h2>Summary Statistics</h2>
+        <span id="theory-badge" class="badge badge-theory hidden">M/M/c Erlang C Theory Active</span>
+      </div>
+
+      <div class="stats-grid">
+        <div class="stat-tile">
+          <span class="stat-label">Simulation Clock</span>
+          <span class="stat-value" id="stat-clock">0.00 min</span>
+        </div>
+        <div class="stat-tile">
+          <span class="stat-label">Total Customers Served</span>
+          <span class="stat-value" id="stat-served">0</span>
+        </div>
+        <div class="stat-tile">
+          <span class="stat-label">Avg Wait Time in Queue</span>
+          <span class="stat-value" id="stat-avg-wait">0.000 min</span>
+          <span class="stat-theory hidden" id="theory-wq"></span>
+        </div>
+        <div class="stat-tile">
+          <span class="stat-label">Avg Time in System</span>
+          <span class="stat-value" id="stat-avg-sys">0.000 min</span>
+          <span class="stat-theory hidden" id="theory-w"></span>
+        </div>
+        <div class="stat-tile">
+          <span class="stat-label">Maximum Queue Length</span>
+          <span class="stat-value" id="stat-max-q">0</span>
+        </div>
+        <div class="stat-tile">
+          <span class="stat-label">Overall Server Utilization</span>
+          <span class="stat-value" id="stat-util">0.0%</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Charts Row -->
+    <section class="charts-grid">
+      <div class="card chart-card">
+        <div class="card-header">
+          <h2>Queue Length Over Time</h2>
+        </div>
+        <div class="chart-container">
+          <canvas id="chart-queue"></canvas>
+        </div>
+      </div>
+      <div class="card chart-card">
+        <div class="card-header">
+          <h2>Per-Barista Utilization (%)</h2>
+        </div>
+        <div class="chart-container">
+          <canvas id="chart-util"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <!-- Step-by-Step Mode Panel -->
+    <section id="panel-step" class="card mode-panel">
+      <div class="card-header">
+        <h2>Step-by-Step Inspector</h2>
+        <span class="unit">Clock: <strong id="step-clock">0.000 min</strong> &middot; Queue: <strong id="step-queue-len">0</strong></span>
+      </div>
+
+      <div class="step-grid">
+        <div class="step-left">
+          <div class="current-event-box" id="current-event-box">
+            <h3>Last Executed Event</h3>
+            <div id="current-event-details" class="event-details-empty">
+              No events processed yet. Click <strong>Step / Next Event</strong> or <strong>Run</strong>.
+            </div>
+          </div>
+
+          <div class="servers-status-box">
+            <h3>Barista Stations</h3>
+            <div id="step-servers-list" class="servers-grid"></div>
+          </div>
+        </div>
+
+        <div class="step-right">
+          <h3>Future Event List (FEL) <span class="unit">(sorted by time, seq ID)</span></h3>
+          <div class="table-wrap">
+            <table class="data-table" id="fel-table">
+              <thead>
+                <tr>
+                  <th>Seq</th>
+                  <th>Time (min)</th>
+                  <th>Event Type</th>
+                  <th>Customer</th>
+                  <th>Details</th>
+                </tr>
+              </thead>
+              <tbody id="fel-tbody">
+                <tr>
+                  <td colspan="5" class="empty-cell">FEL is empty. Start simulation to schedule initial events.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Full Simulation Mode Panel -->
+    <section id="panel-full" class="card mode-panel hidden">
+      <div class="card-header">
+        <div>
+          <h2>Event Trace Table</h2>
+          <p id="trace-note" class="trace-note">Run the simulation to generate the full event trace.</p>
+        </div>
+        <button type="button" id="btn-csv" class="btn btn-secondary" disabled>⬇ Download trace as CSV</button>
+      </div>
+
+      <div class="table-wrap trace-wrap">
+        <table class="data-table" id="trace-table">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Clock Time</th>
+              <th>Event Type</th>
+              <th>Customer ID</th>
+              <th>Queue Length</th>
+              <th>Server Status</th>
+              <th>FEL Snapshot (After Event)</th>
+            </tr>
+          </thead>
+          <tbody id="trace-tbody">
+            <tr>
+              <td colspan="7" class="empty-cell">No trace data yet. Click <strong>Run</strong> to execute the full simulation.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <footer class="app-footer">
+    <p>Specialty Coffee Shop DES &middot; Deterministic Mulberry32 PRNG &middot; 100% Client-Side</p>
+  </footer>
+
+  <script src="script.js"></script>
+</body>
+</html>
